@@ -1,0 +1,241 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Where's the moon?</title>
+<style>
+:root{color-scheme:dark}
+body{margin:0;min-height:100vh;background:#0b1026;color:#e8ecf7;font:18px/1.4 system-ui,sans-serif;display:flex;justify-content:center}
+main{max-width:28rem;width:100%;padding:1.5rem;text-align:center}
+h1{font-size:2rem;margin:.75rem 0 .25rem}
+.sub{font-size:1.2rem;margin:.25rem 0 1rem}
+.note{color:#f3d98b}
+.muted{color:#9aa5c4;font-size:.9rem}
+.row{display:flex;justify-content:center;align-items:center;gap:1.5rem;flex-wrap:wrap;margin:1rem 0}
+dl{display:grid;grid-template-columns:auto auto;gap:.2rem 1rem;text-align:left;margin:0}
+dt{color:#9aa5c4}dd{margin:0}
+button,input{font:inherit;color:inherit}
+button{background:#2a3566;border:0;border-radius:.5rem;padding:.5rem 1rem;cursor:pointer}
+input{width:6.5rem;background:#151c3d;border:1px solid #2a3566;border-radius:.4rem;padding:.3rem}
+form{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin-top:.75rem}
+summary{cursor:pointer}
+</style>
+</head>
+<body>
+<main>
+<svg id="moon" width="180" height="180" viewBox="-110 -110 220 220" role="img" aria-label="Moon phase">
+  <circle r="100" fill="#2b3152"/>
+  <path id="lit" fill="#f4f0dc"/>
+</svg>
+<h1 id="headline">Where's the moon?</h1>
+<p class="sub" id="where"></p>
+<p class="note" id="note"></p>
+<div class="row">
+  <svg width="130" height="130" viewBox="-65 -65 130 130" aria-label="Compass">
+    <circle r="58" fill="none" stroke="#2a3566" stroke-width="3"/>
+    <g fill="#9aa5c4" font-size="14" text-anchor="middle" dominant-baseline="central">
+      <text y="-46">N</text><text x="46">E</text><text y="46">S</text><text x="-46">W</text>
+    </g>
+    <g id="arrow"><path d="M0,-36 L7,-22 L2,-22 L2,10 L-2,10 L-2,-22 L-7,-22Z" fill="#f4f0dc"/></g>
+  </svg>
+  <dl id="facts"></dl>
+</div>
+<details id="locbox">
+  <summary class="muted" id="place">Set your location</summary>
+  <form id="locform">
+    <button type="button" id="geo">Use my location</button>
+    <input id="lat" placeholder="Latitude" inputmode="decimal" aria-label="Latitude">
+    <input id="lon" placeholder="Longitude" inputmode="decimal" aria-label="Longitude">
+    <button>Set</button>
+  </form>
+</details>
+<p class="muted" id="updated"></p>
+</main>
+<script>
+// --- astro ---
+// Moon: truncated Meeus (Astronomical Algorithms, ch. 47). Sun: low-precision almanac formula.
+const rad = Math.PI / 180, deg = 180 / Math.PI;
+const sin = x => Math.sin(x * rad), cos = x => Math.cos(x * rad);
+const norm = x => ((x % 360) + 360) % 360;
+
+// [D, M, M', F, longitude (1e-6 deg), distance (m)]
+const LR = [[0,0,1,0,6288774,-20905355],[2,0,-1,0,1274027,-3699111],[2,0,0,0,658314,-2955968],
+[0,0,2,0,213618,-569925],[0,1,0,0,-185116,48888],[0,0,0,2,-114332,-3149],[2,0,-2,0,58793,246158],
+[2,-1,-1,0,57066,-152138],[2,0,1,0,53322,-170733],[2,-1,0,0,45758,-204586],[0,1,-1,0,-40923,-129620],
+[1,0,0,0,-34720,108743],[0,1,1,0,-30383,104755],[2,0,0,-2,15327,10321],[0,0,1,2,-12528,0],
+[0,0,1,-2,10980,79661],[4,0,-1,0,10675,-34782],[0,0,3,0,10034,-23210],[4,0,-2,0,8548,-21636],
+[2,1,-1,0,-7888,24208],[2,1,0,0,-6766,30824],[1,0,-1,0,-5163,-8379],[1,1,0,0,4987,-16675],
+[2,-1,1,0,4036,-12831],[2,0,2,0,3994,-10445],[4,0,0,0,3861,-11650],[2,0,-3,0,3665,14403],
+[0,1,-2,0,-2689,-7003]];
+// [D, M, M', F, latitude (1e-6 deg)]
+const LB = [[0,0,0,1,5128122],[0,0,1,1,280602],[0,0,1,-1,277693],[2,0,0,-1,173237],[2,0,-1,1,55413],
+[2,0,-1,-1,46271],[2,0,0,1,32573],[0,0,2,1,17198],[2,0,1,-1,9266],[0,0,2,-1,8822],[2,-1,0,-1,8216],
+[2,0,-2,-1,4324]];
+
+function moonEcliptic(T) {
+  const Lp = 218.3164477 + 481267.88123421 * T, D = 297.8501921 + 445267.1114034 * T,
+    M = 357.5291092 + 35999.0502909 * T, Mp = 134.9633964 + 477198.8675055 * T,
+    F = 93.2720950 + 483202.0175233 * T, E = 1 - 0.002516 * T,
+    A1 = 119.75 + 131.849 * T, A2 = 53.09 + 479264.290 * T, A3 = 313.45 + 481266.484 * T;
+  let l = 0, r = 0, b = 0;
+  for (const [d, m, mp, f, cl, cr] of LR) {
+    const a = d * D + m * M + mp * Mp + f * F, e = E ** Math.abs(m);
+    l += cl * e * sin(a); r += cr * e * cos(a);
+  }
+  for (const [d, m, mp, f, cb] of LB) b += cb * E ** Math.abs(m) * sin(d * D + m * M + mp * Mp + f * F);
+  l += 3958 * sin(A1) + 1962 * sin(Lp - F) + 318 * sin(A2);
+  b += -2235 * sin(Lp) + 382 * sin(A3) + 175 * sin(A1 - F) + 175 * sin(A1 + F) + 127 * sin(Lp - Mp) - 115 * sin(Lp + Mp);
+  return { lon: norm(Lp + l / 1e6), lat: b / 1e6, dist: 385000.56 + r / 1000 };
+}
+
+function altAz(ra, dec, lat, lst) {
+  const H = lst - ra;
+  return {
+    alt: Math.asin(sin(lat) * sin(dec) + cos(lat) * cos(dec) * cos(H)) * deg,
+    az: norm(Math.atan2(sin(H), cos(H) * sin(lat) - Math.tan(dec * rad) * cos(lat)) * deg + 180),
+  };
+}
+
+// Everything about the moon at a given time and place (lat/lon in degrees, east positive).
+function moonAt(time, lat, lon) {
+  const n = +time / 86400000 + 2440587.5 - 2451545, T = n / 36525;
+  const eps = 23.439291 - 0.0130042 * T;
+  const lst = norm(280.46061837 + 360.98564736629 * n + 0.000387933 * T * T + lon);
+  const m = moonEcliptic(T);
+  // geocentric equatorial position (km)
+  const x = m.dist * cos(m.lat) * cos(m.lon), ye = m.dist * cos(m.lat) * sin(m.lon), ze = m.dist * sin(m.lat);
+  const y = ye * cos(eps) - ze * sin(eps), z = ye * sin(eps) + ze * cos(eps);
+  // shift to the observer on the Earth's surface (the moon's parallax is up to 1 degree)
+  const u = Math.atan(0.99664719 * Math.tan(lat * rad)) * deg;
+  const X = x - 6378.14 * cos(u) * cos(lst), Y = y - 6378.14 * cos(u) * sin(lst), Z = z - 6378.14 * 0.99664719 * sin(u);
+  const d = Math.hypot(X, Y, Z);
+  const { alt, az } = altAz(Math.atan2(Y, X) * deg, Math.asin(Z / d) * deg, lat, lst);
+  const refraction = alt > -2 ? 1.02 / Math.tan((alt + 10.3 / (alt + 5.11)) * rad) / 60 : 0; // air bends light near the horizon
+  const apparent = alt + refraction, semi = Math.asin(1737.4 / d) * deg;
+  // sun, for the phase and for day/night
+  const g = 357.528 + 0.9856003 * n, sl = norm(280.460 + 0.9856474 * n + 1.915 * sin(g) + 0.020 * sin(2 * g));
+  const sun = altAz(Math.atan2(cos(eps) * sin(sl), cos(sl)) * deg, Math.asin(sin(eps) * sin(sl)) * deg, lat, lst);
+  const el = norm(m.lon - sl), psi = Math.acos(cos(m.lat) * cos(el)) * deg, AU = 149597870;
+  const phaseAngle = Math.atan2(AU * sin(psi), m.dist - AU * cos(psi)) * deg;
+  return {
+    alt: apparent, az, margin: apparent + semi, // margin > 0 means the top edge is above the horizon
+    up: apparent + semi > 0, lit: (1 + cos(phaseAngle)) / 2, waxing: el < 180, sunAlt: sun.alt,
+  };
+}
+
+// Next moonrise and moonset within 48 hours.
+function riseSet(t0, lat, lon) {
+  const f = t => moonAt(t, lat, lon).margin, step = 6e5, out = {};
+  let a = +t0, fa = f(a);
+  for (let k = 0; k < 288 && !(out.rise && out.set); k++) {
+    const b = a + step, fb = f(b);
+    if ((fa > 0) !== (fb > 0)) {
+      let lo = a, hi = b;
+      for (let j = 0; j < 12; j++) { const mid = (lo + hi) / 2; if ((f(mid) > 0) === (fa > 0)) lo = mid; else hi = mid; }
+      out[fb > 0 ? 'rise' : 'set'] ??= new Date((lo + hi) / 2);
+    }
+    a = b; fa = fb;
+  }
+  return out;
+}
+// --- ui ---
+const $ = id => document.getElementById(id);
+const DIRS = ['north', 'north-east', 'east', 'south-east', 'south', 'south-west', 'west', 'north-west'];
+const dir = az => DIRS[Math.round(az / 45) % 8];
+
+function phaseName(lit, waxing) {
+  if (lit < 0.03) return 'New moon';
+  if (lit > 0.97) return 'Full moon';
+  const w = waxing ? 'Waxing' : 'Waning';
+  if (lit < 0.47) return w + ' crescent';
+  if (lit > 0.53) return w + ' gibbous';
+  return waxing ? 'First quarter' : 'Last quarter';
+}
+
+function when(date) {
+  if (!date) return 'not in the next 2 days';
+  const t = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+  const days = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
+  return days === 0 ? t : days === 1 ? 'tomorrow ' + t : date.toLocaleDateString([], { weekday: 'long' }) + ' ' + t;
+}
+
+function height(alt) {
+  if (alt < 5) return 'just above the horizon';
+  if (alt > 75) return 'almost straight up';
+  const fists = Math.round(alt / 10); // a fist at arm's length is about 10 degrees
+  return `about ${fists} fist${fists > 1 ? 's' : ''} up from the horizon`;
+}
+
+function drawMoon(lit, waxing, south, up) {
+  const r = 100, rx = Math.abs(2 * lit - 1) * r;
+  $('lit').setAttribute('d', `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`);
+  // lit on the right when waxing in the northern hemisphere; mirrored otherwise
+  $('lit').setAttribute('transform', waxing === south ? 'scale(-1,1)' : '');
+  $('moon').style.opacity = up ? 1 : 0.4;
+}
+
+let loc = null;
+
+function render() {
+  if (!loc) return;
+  const now = new Date(), m = moonAt(now, loc.lat, loc.lon), rs = riseSet(now, loc.lat, loc.lon);
+  drawMoon(m.lit, m.waxing, loc.lat < 0, m.up);
+  $('arrow').setAttribute('transform', `rotate(${m.az})`);
+  $('arrow').style.opacity = m.up ? 1 : 0.3;
+  let note = '';
+  if (m.up) {
+    $('headline').textContent = 'Yes! The moon is up';
+    $('where').textContent = `Look ${dir(m.az)}, ${height(m.alt)}.`;
+    if (m.lit < 0.03) note = "But it's a new moon, so it's too thin to see.";
+    else if (m.sunAlt > 0) note = "It's daytime, so the moon will look pale. Look carefully!";
+    else if (m.alt < 10) note = 'It is low, so trees or buildings may hide it.';
+  } else {
+    $('headline').textContent = 'The moon is down';
+    $('where').textContent = rs.rise
+      ? `It rises ${rs.rise.toDateString() === now.toDateString() ? 'at ' : ''}${when(rs.rise)} in the ${dir(moonAt(rs.rise, loc.lat, loc.lon).az)}.`
+      : 'It will not rise in the next 2 days.';
+  }
+  $('note').textContent = note;
+  const facts = [
+    ['Phase', `${phaseName(m.lit, m.waxing)}, ${Math.round(m.lit * 100)}% lit`],
+    ['Direction', `${dir(m.az)} (${Math.round(m.az)}°)`],
+    ['Height', `${Math.round(m.alt)}°`],
+    [m.up ? 'Sets' : 'Rises', when(m.up ? rs.set : rs.rise)],
+    [m.up ? 'Next rise' : 'Then sets', when(m.up ? rs.rise : rs.set)],
+  ];
+  $('facts').innerHTML = facts.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('');
+  $('updated').textContent = 'Updated ' + now.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+}
+
+function setLoc(lat, lon) {
+  if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { $('note').textContent = 'That location does not look right.'; return; }
+  // 2 decimal places is about 1 km: plenty for the moon, and vaguer if you share the link
+  loc = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 };
+  try { localStorage.setItem('moonloc', JSON.stringify(loc)); } catch (e) {}
+  history.replaceState(null, '', `?lat=${loc.lat}&lon=${loc.lon}`);
+  $('place').textContent = `${Math.abs(loc.lat)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon)}°${loc.lon < 0 ? 'W' : 'E'} · change`;
+  $('lat').value = loc.lat; $('lon').value = loc.lon;
+  $('locbox').open = false;
+  render();
+}
+
+$('geo').onclick = () => {
+  $('note').textContent = 'Finding you…';
+  navigator.geolocation.getCurrentPosition(
+    p => setLoc(p.coords.latitude, p.coords.longitude),
+    e => { $('note').textContent = "Couldn't get your location: " + e.message; });
+};
+$('locform').onsubmit = e => { e.preventDefault(); setLoc(parseFloat($('lat').value), parseFloat($('lon').value)); };
+
+const qs = new URLSearchParams(location.search);
+let saved = null;
+try { saved = JSON.parse(localStorage.getItem('moonloc')); } catch (e) {}
+if (qs.has('lat') && qs.has('lon')) setLoc(parseFloat(qs.get('lat')), parseFloat(qs.get('lon')));
+else if (saved) setLoc(saved.lat, saved.lon);
+else { $('locbox').open = true; $('where').textContent = 'Tap "Use my location" to start.'; }
+setInterval(render, 30000);
+document.addEventListener('visibilitychange', () => document.hidden || render());
+</script>
+</body>
+</html>
