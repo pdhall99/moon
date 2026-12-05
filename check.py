@@ -5,7 +5,9 @@
 """Check the moon maths in index.html against PyEphem.
 
 Runs the page's astronomy code (between the `// --- astro ---` and
-`// --- ui ---` markers) in Node and compares the results with PyEphem for:
+`// --- ui ---` markers) in Node and compares the results with PyEphem,
+including what the page decides to tell you (moon down, near the sun,
+too thin, daytime, low or up). It checks:
 
 - random times and places,
 - 2 minutes either side of real moonrises and moonsets,
@@ -13,7 +15,8 @@ Runs the page's astronomy code (between the `// --- astro ---` and
   30 degrees from the sun (where the page's sun warning switches),
 - a year of times in Svalbard, where the moon can stay up or down for days.
 
-Exits non-zero if anything is out of tolerance.
+It also checks a few known moments for each message, and that every message
+comes up somewhere in the cases. Exits non-zero if anything fails.
 
 Needs Node.js on the PATH. Run with `uv run check.py`, or
 `pip install ephem` and then `python check.py`.
@@ -57,14 +60,25 @@ TOLERANCE = {
 }
 DAY_MS = 86400e3
 
+# Moments with a known answer, well clear of any threshold: (UTC time, place, what the page should say)
+KNOWN = [
+    ("2026-12-01T13:00", "London", "down"),
+    ("2026-12-07T11:00", "London", "nearSun"),  # a 2%-lit crescent 18 degrees from the sun at midday
+    ("2027-02-07T18:00", "London", "thin"),
+    ("2026-12-01T08:00", "London", "day"),
+    ("2026-12-01T00:00", "London", "low"),
+    ("2026-12-01T01:00", "London", "up"),
+]
+STATUSES = ["down", "nearSun", "thin", "day", "low", "up"]
+
 JS_RUNNER = """
 const src = require('fs').readFileSync(process.argv[1], 'utf8')
   .split('// --- astro ---')[1].split('// --- ui ---')[0];
-eval(src + ';globalThis.moonAt = moonAt; globalThis.riseSet = riseSet;');
+eval(src + ';globalThis.moonAt = moonAt; globalThis.riseSet = riseSet; globalThis.moonStatus = moonStatus;');
 const cases = JSON.parse(require('fs').readFileSync(0, 'utf8'));
 console.log(JSON.stringify(cases.map(([t, lat, lon]) => {
   const m = moonAt(new Date(t), lat, lon), r = riseSet(new Date(t), lat, lon);
-  return { ...m, rise: r.rise ? +r.rise : null, set: r.set ? +r.set : null };
+  return { ...m, status: moonStatus(m), rise: r.rise ? +r.rise : null, set: r.set ? +r.set : null };
 })));
 """
 
@@ -88,9 +102,9 @@ def to_ms(date):
     return date.timestamp() * 1000
 
 
-def observer(lat, lon, ms):
+def observer(lat, lon, ms, pressure=1010):
     obs = ephem.Observer()
-    obs.lat, obs.lon, obs.elevation = str(lat), str(lon), 0
+    obs.lat, obs.lon, obs.elevation, obs.pressure = str(lat), str(lon), 0, pressure
     obs.date = ephem.Date(dt.datetime.fromtimestamp(ms / 1000, dt.timezone.utc).replace(tzinfo=None))
     return obs
 
@@ -98,6 +112,37 @@ def observer(lat, lon, ms):
 def margin(moon):
     """Height of the top of the moon above the horizon, as the page defines being up"""
     return math.degrees(moon.alt) + math.degrees(moon.radius)
+
+
+def expected_status(obs, moon):
+    """What the page should say, by the rules in moonStatus(), using PyEphem's numbers.
+
+    Returns None when a number is too close to a threshold for the two to be expected to agree.
+    """
+    sun_alt = math.degrees(ephem.Sun(observer(obs.lat / ephem.degree, obs.lon / ephem.degree,
+                                              to_ms(float(obs.date)), pressure=0)).alt)  # no refraction, like the page
+    up, alt = margin(moon), math.degrees(moon.alt)
+    elong, lit = abs(math.degrees(moon.elong)), moon.moon_phase
+    near = [(up, 0, 0.05), (sun_alt, -1, 0.1), (sun_alt, 0, 0.1), (elong, 30, 0.1), (lit, 0.03, 0.002), (alt, 10, 0.1)]
+    if any(abs(value - threshold) < band for value, threshold, band in near):
+        return None
+    if up <= 0:
+        return "down"
+    if sun_alt > -1 and elong < 30:
+        return "nearSun"
+    if lit < 0.03:
+        return "thin"
+    if sun_alt > 0:
+        return "day"
+    if alt < 10:
+        return "low"
+    return "up"
+
+
+def known_cases():
+    for when, place, _ in KNOWN:
+        t = dt.datetime.fromisoformat(when).replace(tzinfo=dt.timezone.utc)
+        yield [to_ms(t), *(ARCTIC if place == "Svalbard" else PLACES[place])]
 
 
 def random_cases():
@@ -145,6 +190,7 @@ def main():
         "near rise/set": list(rise_set_cases()),
         "new/full moon": list(phase_cases()),
         "Svalbard": list(arctic_cases()),
+        "known moments": list(known_cases()),
     }
     cases = [case for group in groups.values() for case in group]
     group_of = [name for name, group in groups.items() for _ in group]
@@ -152,9 +198,23 @@ def main():
     errors = {name: [] for name in TOLERANCE}
     visibility_mismatches = {name: 0 for name in groups}
     pyephem_events = []  # PyEphem's rises and sets, to check against the page afterwards
-    for group, (ms, lat, lon), js in zip(group_of, cases, run_page_code(cases)):
+    status_mismatches, status_seen, status_too_close = [], {name: 0 for name in STATUSES}, 0
+    known_failures = []
+    page_results = run_page_code(cases)
+    for (when, place, wanted), js in zip(KNOWN, page_results[-len(KNOWN):]):
+        if js["status"] != wanted:
+            known_failures.append(f"{when} {place}: page says {js['status']}, expected {wanted}")
+    for group, (ms, lat, lon), js in zip(group_of, cases, page_results):
         obs = observer(lat, lon, ms)
         moon, sun = ephem.Moon(obs), ephem.Sun(obs)
+
+        wanted = expected_status(obs, moon)
+        if wanted is None:
+            status_too_close += 1
+        else:
+            status_seen[wanted] += 1
+            if js["status"] != wanted:
+                status_mismatches.append(f"{group}: page says {js['status']}, PyEphem gives {wanted}")
         alt, az = math.degrees(moon.alt), math.degrees(moon.az)
 
         # PyEphem treats refraction differently below the horizon, where it doesn't matter
@@ -204,6 +264,18 @@ def main():
               f"(limit {TOLERANCE[name]}, n={len(values)})")
     for name, count in visibility_mismatches.items():
         print(f"{'ok  ' if not count else 'FAIL'} up/down disagreements ({name}): {count} of {len(groups[name])}")
+
+    print(f"{'ok  ' if not status_mismatches else 'FAIL'} message disagreements: {len(status_mismatches)} of "
+          f"{len(cases) - status_too_close} ({status_too_close} too close to a threshold to call)")
+    for line in status_mismatches[:10]:
+        print("       ", line)
+    missing = [name for name, count in status_seen.items() if not count]
+    print(f"{'ok  ' if not missing else 'FAIL'} every message tested: "
+          + ", ".join(f"{name} {count}" for name, count in status_seen.items()))
+    print(f"{'ok  ' if not known_failures else 'FAIL'} known moments: {len(KNOWN) - len(known_failures)} of {len(KNOWN)}")
+    for line in known_failures:
+        print("       ", line)
+    failed |= bool(status_mismatches or missing or known_failures)
     sys.exit(1 if failed else 0)
 
 
