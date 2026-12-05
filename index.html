@@ -12,8 +12,10 @@ h1{font-size:2rem;margin:.75rem 0 .25rem}
 .sub{font-size:1.2rem;margin:.25rem 0 1rem}
 .note{color:#f3d98b}
 .muted{color:#9aa5c4;font-size:.9rem}
-.row{display:flex;justify-content:center;align-items:center;gap:1.5rem;flex-wrap:wrap;margin:1rem 0}
-dl{display:grid;grid-template-columns:auto auto;gap:.2rem 1rem;text-align:left;margin:0}
+#moon{width:min(260px,70vw);height:auto;margin-top:.5rem}
+#sky{width:min(300px,85vw);height:auto;margin:.5rem 0}
+details{margin:.75rem 0}
+dl{display:inline-grid;grid-template-columns:auto auto;gap:.2rem 1rem;text-align:left;margin:.5rem 0 0}
 dt{color:#9aa5c4}dd{margin:0}
 button,input{font:inherit;color:inherit}
 button{background:#2a3566;border:0;border-radius:.5rem;padding:.5rem 1rem;cursor:pointer}
@@ -24,23 +26,30 @@ summary{cursor:pointer}
 </head>
 <body>
 <main>
-<svg id="moon" width="180" height="180" viewBox="-110 -110 220 220" role="img" aria-label="Moon phase">
+<svg id="moon" viewBox="-110 -110 220 220" role="img" aria-label="Moon phase">
   <circle r="100" fill="#2b3152"/>
   <path id="lit" fill="#f4f0dc"/>
 </svg>
 <h1 id="headline">Where's the moon?</h1>
 <p class="sub" id="where"></p>
+<p id="next"></p>
 <p class="note" id="note"></p>
-<div class="row">
-  <svg width="130" height="130" viewBox="-65 -65 130 130" aria-label="Compass">
-    <circle r="58" fill="none" stroke="#2a3566" stroke-width="3"/>
-    <g fill="#9aa5c4" font-size="14" text-anchor="middle" dominant-baseline="central">
-      <text y="-46">N</text><text x="46">E</text><text y="46">S</text><text x="-46">W</text>
-    </g>
-    <g id="arrow"><path d="M0,-36 L7,-22 L2,-22 L2,10 L-2,10 L-2,-22 L-7,-22Z" fill="#f4f0dc"/></g>
-  </svg>
+<!-- Side view of the sky: someone standing on the left, looking towards the horizon on the right. -->
+<svg id="sky" viewBox="0 0 200 150" style="display:none" role="img" aria-label="How high the moon is in the sky">
+  <path d="M147,128A112,112 0 0 0 35,16" fill="none" stroke="#2a3566" stroke-width="2" stroke-dasharray="4 5"/>
+  <g id="fists" fill="#3a4680"></g>
+  <g id="skymoon"><circle r="9" fill="#2b3152"/><path id="skylit" fill="#f4f0dc"/></g>
+  <rect y="128" width="200" height="22" fill="#141b3a"/>
+  <line x2="200" y1="128" y2="128" stroke="#3a4680" stroke-width="2"/>
+  <g stroke="#9aa5c4" stroke-width="2.5" stroke-linecap="round" fill="none">
+    <circle cx="35" cy="103" r="5"/><path d="M35,108V120L31,128M35,120L39,128"/><path id="arm"/>
+  </g>
+  <text id="skydir" x="147" y="143" fill="#9aa5c4" font-size="12" text-anchor="middle"></text>
+</svg>
+<details>
+  <summary class="muted">Moon details</summary>
   <dl id="facts"></dl>
-</div>
+</details>
 <details id="locbox">
   <summary class="muted" id="place">Set your location</summary>
   <form id="locform">
@@ -121,6 +130,7 @@ function moonAt(time, lat, lon) {
   return {
     alt: apparent, az, margin: apparent + semi, // margin > 0 means the top edge is above the horizon
     up: apparent + semi > 0, lit: (1 + cos(phaseAngle)) / 2, waxing: el < 180, sunAlt: sun.alt,
+    elong: psi, // angle between the moon and the sun
   };
 }
 
@@ -153,11 +163,13 @@ function phaseName(lit, waxing) {
   return waxing ? 'First quarter' : 'Last quarter';
 }
 
+// "at 20:42", "tomorrow at 07:15" or "on Monday at 07:15", in the device's time zone
 function when(date) {
   if (!date) return 'not in the next 2 days';
   const t = date.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
   const days = Math.round((new Date(date).setHours(0, 0, 0, 0) - new Date().setHours(0, 0, 0, 0)) / 864e5);
-  return days === 0 ? t : days === 1 ? 'tomorrow ' + t : date.toLocaleDateString([], { weekday: 'long' }) + ' ' + t;
+  const day = days === 0 ? '' : days === 1 ? 'tomorrow ' : `on ${date.toLocaleDateString([], { weekday: 'long' })} `;
+  return `${day}at ${t}`;
 }
 
 function height(alt) {
@@ -167,12 +179,40 @@ function height(alt) {
   return `about ${fists} fist${fists > 1 ? 's' : ''} up from the horizon`;
 }
 
+// Outline of the lit part of a moon of radius r, lit on the right
+function litPath(lit, r) {
+  const rx = Math.abs(2 * lit - 1) * r;
+  return `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`;
+}
+
+// Draws the phase on both the big moon and the small one in the sky picture
 function drawMoon(lit, waxing, south, up) {
-  const r = 100, rx = Math.abs(2 * lit - 1) * r;
-  $('lit').setAttribute('d', `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`);
   // lit on the right when waxing in the northern hemisphere; mirrored otherwise
-  $('lit').setAttribute('transform', waxing === south ? 'scale(-1,1)' : '');
+  const flip = waxing === south ? 'scale(-1,1)' : '';
+  for (const [id, r] of [['lit', 100], ['skylit', 9]]) {
+    $(id).setAttribute('d', litPath(lit, r));
+    $(id).setAttribute('transform', flip);
+  }
   $('moon').style.opacity = up ? 1 : 0.4;
+}
+
+// The sky picture: an arc from the horizon to straight overhead, with a dot every fist (10°).
+const SKY = { x: 35, y: 128, r: 112 };
+const skyPoint = (alt, r = SKY.r) => [SKY.x + r * cos(alt), SKY.y - r * sin(alt)];
+$('fists').innerHTML = [10, 20, 30, 40, 50, 60, 70, 80]
+  .map(a => { const [x, y] = skyPoint(a); return `<circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
+
+// show is false when the picture would point someone towards the sun
+function drawSky(alt, az, up, show) {
+  $('sky').style.display = show ? '' : 'none';
+  const [x, y] = skyPoint(alt);
+  $('skymoon').setAttribute('transform', `translate(${x},${y})`);
+  // the drawn moon is much bigger than the real one, so hide it outright when it is down
+  $('skymoon').style.display = up ? '' : 'none';
+  // the little person points at the moon, or rests their arm when it is down
+  const [ax, ay] = up ? skyPoint(Math.max(alt, 5), 13) : skyPoint(-60, 11);
+  $('arm').setAttribute('d', `M35,112L${ax},${ay - 16}`);
+  $('skydir').textContent = up ? dir(az) : '';
 }
 
 let loc = null;
@@ -181,25 +221,42 @@ function render() {
   if (!loc) return;
   const now = new Date(), m = moonAt(now, loc.lat, loc.lon), rs = riseSet(now, loc.lat, loc.lon);
   drawMoon(m.lit, m.waxing, loc.lat < 0, m.up);
-  $('arrow').setAttribute('transform', `rotate(${m.az})`);
-  $('arrow').style.opacity = m.up ? 1 : 0.3;
-  let note = '';
-  if (m.up) {
-    $('headline').textContent = 'Yes! The moon is up';
-    $('where').textContent = `Look ${dir(m.az)}, ${height(m.alt)}.`;
-    if (m.lit < 0.03) note = "But it's a new moon, so it's too thin to see.";
-    else if (m.sunAlt > 0) note = "It's daytime, so the moon will look pale. Look carefully!";
-    else if (m.alt < 10) note = 'It is low, so trees or buildings may hide it.';
+  // a thin moon close to the sun in daylight: don't send anyone looking near the sun
+  const nearSun = m.up && m.sunAlt > -1 && m.elong < 30;
+  drawSky(m.alt, m.az, m.up, !nearSun);
+  let headline, where, next = '', note = '';
+  if (!m.up) {
+    headline = 'The moon is down';
+    where = rs.rise
+      ? `It comes up ${when(rs.rise)} in the ${dir(moonAt(rs.rise, loc.lat, loc.lon).az)}.`
+      : 'It will not come up in the next 2 days.';
+  } else if (nearSun) {
+    headline = 'The moon is hiding near the sun';
+    where = "It's too close to the sun to look for right now.";
+    note = 'Never look towards the sun. Try again another time.';
   } else {
-    $('headline').textContent = 'The moon is down';
-    $('where').textContent = rs.rise
-      ? `It rises ${rs.rise.toDateString() === now.toDateString() ? 'at ' : ''}${when(rs.rise)} in the ${dir(moonAt(rs.rise, loc.lat, loc.lon).az)}.`
-      : 'It will not rise in the next 2 days.';
+    where = `Look ${dir(m.az)}, ${height(m.alt)}.`;
+    next = rs.set ? `It goes down ${when(rs.set)}.` : '';
+    if (m.lit < 0.03) {
+      headline = 'The moon is up, but too thin to see';
+      note = "It's a new moon. It will be back in a few days.";
+    } else if (m.sunAlt > 0) {
+      headline = 'The moon is up';
+      note = "It's daytime, so the moon looks pale. Look carefully!";
+    } else if (m.alt < 10) {
+      headline = 'The moon is up, but low';
+      note = 'Trees or buildings may hide it.';
+    } else {
+      headline = 'Yes! The moon is up';
+    }
   }
+  $('headline').textContent = headline;
+  $('where').textContent = where;
+  $('next').textContent = next;
   $('note').textContent = note;
   const facts = [
     ['Phase', `${phaseName(m.lit, m.waxing)}, ${Math.round(m.lit * 100)}% lit`],
-    ['Direction', `${dir(m.az)} (${Math.round(m.az)}°)`],
+    ['Direction', `${dir(m.az)} (${Math.round(m.az) % 360}°)`],
     ['Height', `${Math.round(m.alt)}°`],
     [m.up ? 'Sets' : 'Rises', when(m.up ? rs.set : rs.rise)],
     [m.up ? 'Next rise' : 'Then sets', when(m.up ? rs.rise : rs.set)],
@@ -220,18 +277,22 @@ function setLoc(lat, lon) {
   render();
 }
 
+// Strict number parsing: rejects '', '51.5abc' and the like.
+const num = s => (s == null || s.trim() === '' ? NaN : Number(s));
+
 $('geo').onclick = () => {
+  if (!navigator.geolocation) { $('note').textContent = "This browser can't share your location. Type it in instead."; return; }
   $('note').textContent = 'Finding you…';
   navigator.geolocation.getCurrentPosition(
     p => setLoc(p.coords.latitude, p.coords.longitude),
     e => { $('note').textContent = "Couldn't get your location: " + e.message; });
 };
-$('locform').onsubmit = e => { e.preventDefault(); setLoc(parseFloat($('lat').value), parseFloat($('lon').value)); };
+$('locform').onsubmit = e => { e.preventDefault(); setLoc(num($('lat').value), num($('lon').value)); };
 
 const qs = new URLSearchParams(location.search);
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('moonloc')); } catch (e) {}
-if (qs.has('lat') && qs.has('lon')) setLoc(parseFloat(qs.get('lat')), parseFloat(qs.get('lon')));
+if (qs.has('lat') && qs.has('lon')) setLoc(num(qs.get('lat')), num(qs.get('lon')));
 else if (saved) setLoc(saved.lat, saved.lon);
 else { $('locbox').open = true; $('where').textContent = 'Tap "Use my location" to start.'; }
 setInterval(render, 30000);
