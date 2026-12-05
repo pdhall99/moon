@@ -38,7 +38,7 @@ summary{cursor:pointer}
 <svg id="sky" viewBox="0 0 200 150" style="display:none" role="img" aria-label="How high the moon is in the sky">
   <path d="M147,128A112,112 0 0 0 35,16" fill="none" stroke="#2a3566" stroke-width="2" stroke-dasharray="4 5"/>
   <g id="fists" fill="#3a4680"></g>
-  <circle id="skymoon" r="9" fill="#f4f0dc"/>
+  <g id="skymoon"><circle r="9" fill="#2b3152"/><path id="skylit" fill="#f4f0dc"/></g>
   <rect y="128" width="200" height="22" fill="#141b3a"/>
   <line x2="200" y1="128" y2="128" stroke="#3a4680" stroke-width="2"/>
   <g stroke="#9aa5c4" stroke-width="2.5" stroke-linecap="round" fill="none">
@@ -179,11 +179,20 @@ function height(alt) {
   return `about ${fists} fist${fists > 1 ? 's' : ''} up from the horizon`;
 }
 
+// Outline of the lit part of a moon of radius r, lit on the right
+function litPath(lit, r) {
+  const rx = Math.abs(2 * lit - 1) * r;
+  return `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`;
+}
+
+// Draws the phase on both the big moon and the small one in the sky picture
 function drawMoon(lit, waxing, south, up) {
-  const r = 100, rx = Math.abs(2 * lit - 1) * r;
-  $('lit').setAttribute('d', `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`);
   // lit on the right when waxing in the northern hemisphere; mirrored otherwise
-  $('lit').setAttribute('transform', waxing === south ? 'scale(-1,1)' : '');
+  const flip = waxing === south ? 'scale(-1,1)' : '';
+  for (const [id, r] of [['lit', 100], ['skylit', 9]]) {
+    $(id).setAttribute('d', litPath(lit, r));
+    $(id).setAttribute('transform', flip);
+  }
   $('moon').style.opacity = up ? 1 : 0.4;
 }
 
@@ -193,16 +202,17 @@ const skyPoint = (alt, r = SKY.r) => [SKY.x + r * cos(alt), SKY.y - r * sin(alt)
 $('fists').innerHTML = [10, 20, 30, 40, 50, 60, 70, 80]
   .map(a => { const [x, y] = skyPoint(a); return `<circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
 
-function drawSky(alt, az, up) {
-  // below the horizon, the moon is drawn behind the ground
-  const [x, y] = skyPoint(Math.max(alt, -15));
-  $('skymoon').setAttribute('cx', x);
-  $('skymoon').setAttribute('cy', y);
+// show is false when the picture would point someone towards the sun
+function drawSky(alt, az, up, show) {
+  $('sky').style.display = show ? '' : 'none';
+  const [x, y] = skyPoint(alt);
+  $('skymoon').setAttribute('transform', `translate(${x},${y})`);
+  // the drawn moon is much bigger than the real one, so hide it outright when it is down
+  $('skymoon').style.display = up ? '' : 'none';
   // the little person points at the moon, or rests their arm when it is down
   const [ax, ay] = up ? skyPoint(Math.max(alt, 5), 13) : skyPoint(-60, 11);
   $('arm').setAttribute('d', `M35,112L${ax},${ay - 16}`);
   $('skydir').textContent = up ? dir(az) : '';
-  $('sky').style.display = '';
 }
 
 let loc = null;
@@ -211,17 +221,18 @@ function render() {
   if (!loc) return;
   const now = new Date(), m = moonAt(now, loc.lat, loc.lon), rs = riseSet(now, loc.lat, loc.lon);
   drawMoon(m.lit, m.waxing, loc.lat < 0, m.up);
-  drawSky(m.alt, m.az, m.up);
+  // a thin moon close to the sun in daylight: don't send anyone looking near the sun
+  const nearSun = m.up && m.sunAlt > -1 && m.elong < 30;
+  drawSky(m.alt, m.az, m.up, !nearSun);
   let headline, where, next = '', note = '';
   if (!m.up) {
     headline = 'The moon is down';
     where = rs.rise
       ? `It comes up ${when(rs.rise)} in the ${dir(moonAt(rs.rise, loc.lat, loc.lon).az)}.`
       : 'It will not come up in the next 2 days.';
-  } else if (m.sunAlt > -1 && m.elong < 30) {
-    // a thin moon close to the sun in daylight: don't send anyone looking near the sun
+  } else if (nearSun) {
     headline = 'The moon is hiding near the sun';
-    where = `It is in the ${dir(m.az)}, too close to the sun to look for.`;
+    where = "It's too close to the sun to look for right now.";
     note = 'Never look towards the sun. Try again another time.';
   } else {
     where = `Look ${dir(m.az)}, ${height(m.alt)}.`;
