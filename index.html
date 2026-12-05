@@ -277,10 +277,9 @@ function render() {
 // Returns false, with a message, if the location is not valid
 function setLoc(lat, lon) {
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { $('note').textContent = 'That location does not look right.'; return false; }
-  // 2 decimal places is about 1 km: plenty for the moon, and vaguer if you share the link
+  // 2 decimal places is about 1 km: plenty for the moon
   loc = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 };
   try { localStorage.setItem('moonloc', JSON.stringify(loc)); } catch (e) {}
-  history.replaceState(null, '', `?lat=${loc.lat}&lon=${loc.lon}`);
   $('place').textContent = `${Math.abs(loc.lat)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon)}°${loc.lon < 0 ? 'W' : 'E'} · change`;
   $('lat').value = loc.lat; $('lon').value = loc.lon;
   $('locbox').open = false;
@@ -291,28 +290,46 @@ function setLoc(lat, lon) {
 // Strict number parsing: rejects '', '51.5abc' and the like.
 const num = s => (s == null || s.trim() === '' ? NaN : Number(s));
 
-$('geo').onclick = () => {
-  if (!navigator.geolocation) { $('note').textContent = "This browser can't share your location. Type it in instead."; return; }
-  $('note').textContent = 'Finding you…';
+// Ask the phone where we are. Quietly means no messages: used on every visit once
+// location access has been allowed. A fix up to 15 minutes old is fine, and quick.
+function locate(quietly) {
+  if (!navigator.geolocation) {
+    if (!quietly) $('note').textContent = "This browser can't share your location. Type it in instead.";
+    return;
+  }
+  if (!quietly) $('note').textContent = 'Finding you…';
   navigator.geolocation.getCurrentPosition(
     p => setLoc(p.coords.latitude, p.coords.longitude),
-    e => { $('note').textContent = "Couldn't get your location: " + e.message; });
-};
+    e => { if (!quietly) $('note').textContent = "Couldn't get your location: " + e.message; },
+    { maximumAge: 15 * 60000, timeout: 30000 });
+}
+
+// Only if location access is already allowed, so opening the page never pops up a prompt
+function locateIfAllowed() {
+  navigator.permissions?.query({ name: 'geolocation' })
+    .then(p => { if (p.state === 'granted') locate(true); })
+    .catch(() => {});
+}
+
+$('geo').onclick = () => locate(false);
 $('locform').onsubmit = e => { e.preventDefault(); setLoc(num($('lat').value), num($('lon').value)); };
 
-// A location saved on this device wins over the one in the link, so a home-screen shortcut
-// keeps a location changed since the shortcut was made. The link is for first visits.
+// Start with the last known location, then update it from the phone if allowed.
+// Older links carried the location (?lat=..&lon=..); use one only if nothing is saved,
+// and tidy it out of the address, which is sent to GitHub's servers on every visit.
 const qs = new URLSearchParams(location.search);
 let saved = null;
 try { saved = JSON.parse(localStorage.getItem('moonloc')); } catch (e) {}
 const linked = qs.has('lat') && qs.has('lon') ? { lat: num(qs.get('lat')), lon: num(qs.get('lon')) } : null;
-// use the first that works: saved, then linked
+if (location.search) history.replaceState(null, '', location.pathname);
 if (![saved, linked].some(p => p?.lat != null && setLoc(p.lat, p.lon))) {
   $('locbox').open = true;
   $('where').textContent = 'Tap "Use my location" to start.';
 }
+locateIfAllowed();
 setInterval(render, 30000);
-document.addEventListener('visibilitychange', () => document.hidden || render());
+// coming back to the page (it may have stayed open in the background since yesterday)
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { render(); locateIfAllowed(); } });
 </script>
 </body>
 </html>
