@@ -3,7 +3,15 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Where's the moon?</title>
+<title>Where's the Moon? – Check whether the Moon is up</title>
+<meta name="description" content="Is the Moon up right now? Find its direction, height above the horizon, current phase and local moonrise and moonset times.">
+<link rel="canonical" href="https://pdhall99.github.io/moon/">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%232b3152'/%3E%3Cpath d='M50 4 A46 46 0 0 1 50 96 A23 46 0 0 0 50 4Z' fill='%23f4f0dc'/%3E%3C/svg%3E">
+<meta name="google-site-verification" content="v2axVioblgxkNue0GOuyYhwc2fHt4PkxCnUdmGb4Yhs" />
+<meta property="og:type" content="website">
+<meta property="og:title" content="Where's the Moon?">
+<meta property="og:description" content="Check whether the Moon is up and which way to look.">
+<meta property="og:url" content="https://pdhall99.github.io/moon/">
 <style>
 :root{color-scheme:dark}
 body{margin:0;min-height:100vh;background:#0b1026;color:#e8ecf7;font:18px/1.4 system-ui,sans-serif;display:flex;justify-content:center}
@@ -22,6 +30,9 @@ button{background:#2a3566;border:0;border-radius:.5rem;padding:.5rem 1rem;cursor
 input{width:6.5rem;background:#151c3d;border:1px solid #2a3566;border-radius:.4rem;padding:.3rem}
 form{display:flex;flex-wrap:wrap;gap:.5rem;justify-content:center;margin-top:.75rem}
 summary{cursor:pointer}
+footer{margin-top:2rem;border-top:1px solid #2a3566;padding-top:1rem}
+footer p{margin:.5rem 0}
+footer a{color:inherit}
 </style>
 </head>
 <body>
@@ -30,12 +41,12 @@ summary{cursor:pointer}
   <circle r="100" fill="#2b3152"/>
   <path id="lit" fill="#f4f0dc"/>
 </svg>
-<h1 id="headline">Where's the moon?</h1>
+<h1 id="headline">Where's the Moon?</h1>
 <p class="sub" id="where"></p>
 <p id="next"></p>
 <p class="note" id="note"></p>
 <!-- Side view of the sky: someone standing on the left, looking towards the horizon on the right. -->
-<svg id="sky" viewBox="0 0 200 150" style="display:none" role="img" aria-label="How high the moon is in the sky">
+<svg id="sky" viewBox="0 0 200 150" style="display:none" role="img" aria-label="How high the Moon is in the sky">
   <path d="M147,128A112,112 0 0 0 35,16" fill="none" stroke="#2a3566" stroke-width="2" stroke-dasharray="4 5"/>
   <g id="fists" fill="#3a4680"></g>
   <g id="skymoon"><circle r="9" fill="#2b3152"/><path id="skylit" fill="#f4f0dc"/></g>
@@ -60,6 +71,11 @@ summary{cursor:pointer}
   </form>
 </details>
 <p class="muted" id="updated"></p>
+<footer class="muted">
+  <p>Check whether the Moon is up and which way to look. See its current phase, direction, height above the horizon and local moonrise and moonset times.</p>
+  <p>All calculations run on your device. No adverts or tracking.</p>
+  <p><a href="https://github.com/pdhall99/moon">Source code</a></p>
+</footer>
 </main>
 <script>
 // --- astro ---
@@ -107,7 +123,7 @@ function altAz(ra, dec, lat, lst) {
   };
 }
 
-// Everything about the moon at a given time and place (lat/lon in degrees, east positive).
+// Everything about the Moon at a given time and place (lat/lon in degrees, east positive).
 function moonAt(time, lat, lon) {
   const n = +time / 86400000 + 2440587.5 - 2451545, T = n / 36525;
   const eps = 23.439291 - 0.0130042 * T;
@@ -116,7 +132,7 @@ function moonAt(time, lat, lon) {
   // geocentric equatorial position (km)
   const x = m.dist * cos(m.lat) * cos(m.lon), ye = m.dist * cos(m.lat) * sin(m.lon), ze = m.dist * sin(m.lat);
   const y = ye * cos(eps) - ze * sin(eps), z = ye * sin(eps) + ze * cos(eps);
-  // shift to the observer on the Earth's surface (the moon's parallax is up to 1 degree)
+  // shift to the observer on the Earth's surface (the Moon's parallax is up to 1 degree)
   const u = Math.atan(0.99664719 * Math.tan(lat * rad)) * deg;
   const X = x - 6378.14 * cos(u) * cos(lst), Y = y - 6378.14 * cos(u) * sin(lst), Z = z - 6378.14 * 0.99664719 * sin(u);
   const d = Math.hypot(X, Y, Z);
@@ -131,7 +147,7 @@ function moonAt(time, lat, lon) {
   return {
     alt: apparent, az, margin: apparent + semi, // margin > 0 means the top edge is above the horizon
     up: apparent + semi > 0, lit: (1 + cos(phaseAngle)) / 2, waxing: el < 180, sunAlt: sun.alt,
-    elong: psi, // angle between the moon and the sun
+    elong: psi, // angle between the Moon and the Sun
   };
 }
 
@@ -152,10 +168,10 @@ function riseSet(t0, lat, lon) {
 }
 
 // What to tell the person: 'down', 'nearSun', 'thin', 'day', 'low' or 'up'.
-// The order matters: near the sun overrides everything else while the moon is up.
+// The order matters: near the Sun overrides everything else while the Moon is up.
 function moonStatus(m) {
   if (!m.up) return 'down';
-  if (m.sunAlt > -1 && m.elong < 30) return 'nearSun'; // don't send anyone looking near the sun
+  if (m.sunAlt > -1 && m.elong < 30) return 'nearSun'; // don't send anyone looking near the Sun
   if (m.lit < 0.03) return 'thin';
   if (m.sunAlt > 0) return 'day';
   if (m.alt < 10) return 'low';
@@ -214,14 +230,14 @@ const skyPoint = (alt, r = SKY.r) => [SKY.x + r * cos(alt), SKY.y - r * sin(alt)
 $('fists').innerHTML = [10, 20, 30, 40, 50, 60, 70, 80]
   .map(a => { const [x, y] = skyPoint(a); return `<circle cx="${x}" cy="${y}" r="2.5"/>`; }).join('');
 
-// show is false when the picture would point someone towards the sun
+// show is false when the picture would point someone towards the Sun
 function drawSky(alt, az, up, show) {
   $('sky').style.display = show ? '' : 'none';
   const [x, y] = skyPoint(alt);
   $('skymoon').setAttribute('transform', `translate(${x},${y})`);
   // the drawn moon is much bigger than the real one, so hide it outright when it is down
   $('skymoon').style.display = up ? '' : 'none';
-  // the little person points at the moon, or rests their arm when it is down
+  // the little person points at the Moon, or rests their arm when it is down
   const [ax, ay] = up ? skyPoint(Math.max(alt, 5), 13) : skyPoint(-60, 11);
   $('arm').setAttribute('d', `M35,112L${ax},${ay - 16}`);
   $('skydir').textContent = up ? dir(az) : '';
@@ -234,29 +250,29 @@ function render() {
   const now = new Date(), m = moonAt(now, loc.lat, loc.lon), rs = riseSet(now, loc.lat, loc.lon);
   drawMoon(m.lit, m.waxing, loc.lat < 0, m.up);
   const status = moonStatus(m);
-  // near the sun, hide the picture too, so nothing points towards the sun
+  // near the sun, hide the picture too, so nothing points towards the Sun
   drawSky(m.alt, m.az, m.up, status !== 'nearSun');
   let headline, where, next = '', note = '';
   switch (status) {
     case 'down':
-      headline = 'The moon is down';
+      headline = 'The Moon is down';
       where = rs.rise
         ? `It comes up ${when(rs.rise)} in the ${dir(moonAt(rs.rise, loc.lat, loc.lon).az)}.`
         : 'It will not come up in the next 2 days.';
       break;
     case 'nearSun':
-      headline = 'The moon is hiding near the sun';
-      where = "It's too close to the sun to look for right now.";
-      note = 'Never look towards the sun. Try again another time.';
+      headline = 'The Moon is hiding near the Sun';
+      where = "It's too close to the Sun to look for right now.";
+      note = 'Never look towards the Sun. Try again another time.';
       break;
-    default: // the moon is up, and it is safe to look for it
+    default: // the Moon is up, and it is safe to look for it
       where = `Look ${dir(m.az)}, ${height(m.alt)}.`;
       next = rs.set ? `It goes down ${when(rs.set)}.` : '';
       [headline, note] = {
-        thin: ['The moon is up, but too thin to see', "It's a new moon. It will be back in a few days."],
-        day: ['The moon is up', "It's daytime, so the moon looks pale. Look carefully!"],
-        low: ['The moon is up, but low', 'Trees or buildings may hide it.'],
-        up: ['Yes! The moon is up', ''],
+        thin: ['The Moon is up, but too thin to see', "It's a new moon. It will be back in a few days."],
+        day: ['The Moon is up', "It's daytime, so the Moon looks pale. Look carefully!"],
+        low: ['The Moon is up, but low', 'Trees or buildings may hide it.'],
+        up: ['Yes! The Moon is up', ''],
       }[status];
   }
   $('headline').textContent = headline;
@@ -277,7 +293,7 @@ function render() {
 // Returns false, with a message, if the location is not valid
 function setLoc(lat, lon) {
   if (!(Math.abs(lat) <= 90 && Math.abs(lon) <= 180)) { $('note').textContent = 'That location does not look right.'; return false; }
-  // 2 decimal places is about 1 km: plenty for the moon
+  // 2 decimal places is about 1 km: plenty for the Moon
   loc = { lat: Math.round(lat * 100) / 100, lon: Math.round(lon * 100) / 100 };
   try { localStorage.setItem('moonloc', JSON.stringify(loc)); } catch (e) {}
   $('place').textContent = `${Math.abs(loc.lat)}°${loc.lat < 0 ? 'S' : 'N'}, ${Math.abs(loc.lon)}°${loc.lon < 0 ? 'W' : 'E'} · change`;
