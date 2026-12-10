@@ -7,7 +7,7 @@
 Check whether the Moon is up and which way to look.
 
 This repository is the source for https://pdhall99.github.io/moon/.
-The webpage is a single, self-contained HTML file with no runtime dependencies, adverts or tracking.
+The webpage is a single, self-contained HTML file with no runtime dependencies, adverts or tracking scripts.
 All astronomical calculations run in the browser, and your location is stored locally.
 
 ## Usage
