@@ -6,12 +6,17 @@
 <title>Where's the Moon? – Check whether the Moon is up</title>
 <meta name="description" content="Is the Moon up right now? Find its direction, height above the horizon, current phase and local moonrise and moonset times.">
 <link rel="canonical" href="https://pdhall99.github.io/moon/">
-<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ccircle cx='50' cy='50' r='46' fill='%232b3152'/%3E%3Cpath d='M50 4 A46 46 0 0 1 50 96 A23 46 0 0 0 50 4Z' fill='%23f4f0dc'/%3E%3C/svg%3E">
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3Cmask id='disc' maskUnits='userSpaceOnUse' x='0' y='0' width='100' height='100'%3E%3Ccircle cx='50' cy='50' r='46' fill='white'/%3E%3C/mask%3E%3C/defs%3E%3Cg mask='url(%23disc)'%3E%3Crect width='100' height='100' fill='%232b3152'/%3E%3Cpath d='M50 0 V4 A23 46 0 0 1 50 96 V100 H100 V0 Z' fill='%23f4f0dc'/%3E%3C/g%3E%3C/svg%3E">
 <meta name="google-site-verification" content="v2axVioblgxkNue0GOuyYhwc2fHt4PkxCnUdmGb4Yhs" />
 <meta property="og:type" content="website">
 <meta property="og:title" content="Where's the Moon?">
 <meta property="og:description" content="Check whether the Moon is up and which way to look.">
 <meta property="og:url" content="https://pdhall99.github.io/moon/">
+<meta property="og:image" content="https://pdhall99.github.io/moon/social-preview.png">
+<meta property="og:image:type" content="image/png">
+<meta property="og:image:width" content="1280">
+<meta property="og:image:height" content="640">
+<meta property="og:image:alt" content="A crescent Moon alongside the title Where's the Moon?">
 <style>
 :root{color-scheme:dark}
 body{margin:0;min-height:100vh;background:#0b1026;color:#e8ecf7;font:18px/1.4 system-ui,sans-serif;display:flex;justify-content:center}
@@ -38,8 +43,11 @@ footer a{color:inherit}
 <body>
 <main>
 <svg id="moon" viewBox="-110 -110 220 220" role="img" aria-label="Moon phase">
-  <circle r="100" fill="#2b3152"/>
-  <path id="lit" fill="#f4f0dc"/>
+  <defs><mask id="moon-disc" maskUnits="userSpaceOnUse" x="-101" y="-101" width="202" height="202"><circle r="100" fill="white"/></mask></defs>
+  <g mask="url(#moon-disc)">
+    <rect x="-101" y="-101" width="202" height="202" fill="#2b3152"/>
+    <path id="lit" fill="#f4f0dc"/>
+  </g>
 </svg>
 <h1 id="headline">Where's the Moon?</h1>
 <p class="sub" id="where"></p>
@@ -49,7 +57,11 @@ footer a{color:inherit}
 <svg id="sky" viewBox="0 0 200 150" style="display:none" role="img" aria-label="How high the Moon is in the sky">
   <path d="M147,128A112,112 0 0 0 35,16" fill="none" stroke="#2a3566" stroke-width="2" stroke-dasharray="4 5"/>
   <g id="fists" fill="#3a4680"></g>
-  <g id="skymoon"><circle r="9" fill="#2b3152"/><path id="skylit" fill="#f4f0dc"/></g>
+  <defs><mask id="sky-moon-disc" maskUnits="userSpaceOnUse" x="-10" y="-10" width="20" height="20"><circle r="9" fill="white"/></mask></defs>
+  <g id="skymoon" mask="url(#sky-moon-disc)">
+    <rect x="-10" y="-10" width="20" height="20" fill="#2b3152"/>
+    <path id="skylit" fill="#f4f0dc"/>
+  </g>
   <rect y="128" width="200" height="22" fill="#141b3a"/>
   <line x2="200" y1="128" y2="128" stroke="#3a4680" stroke-width="2"/>
   <g stroke="#9aa5c4" stroke-width="2.5" stroke-linecap="round" fill="none">
@@ -73,7 +85,7 @@ footer a{color:inherit}
 <p class="muted" id="updated"></p>
 <footer class="muted">
   <p>Check whether the Moon is up and which way to look. See its current phase, direction, height above the horizon and local moonrise and moonset times.</p>
-  <p>All calculations run on your device. No adverts or tracking.</p>
+  <p>All calculations run on your device. No adverts or tracking scripts.</p>
   <p><a href="https://github.com/pdhall99/moon">Source code</a></p>
 </footer>
 </main>
@@ -209,8 +221,12 @@ function height(alt) {
 
 // Outline of the lit part of a moon of radius r, lit on the right
 function litPath(lit, r) {
+  const edge = r + 1;
+  if (lit <= 0) return '';
+  if (lit >= 1) return `M-${edge},-${edge}H${edge}V${edge}H-${edge}Z`;
   const rx = Math.abs(2 * lit - 1) * r;
-  return `M0,-${r}A${r},${r} 0 0 1 0,${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`;
+  // Extend beyond the limb: the enclosing mask clips both colours together.
+  return `M0,-${r}V-${edge}H${edge}V${edge}H0V${r}A${rx},${r} 0 0 ${lit > 0.5 ? 1 : 0} 0,-${r}Z`;
 }
 
 // Draws the phase on both the big moon and the small one in the sky picture
